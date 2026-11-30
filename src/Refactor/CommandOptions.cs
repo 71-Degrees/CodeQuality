@@ -25,6 +25,10 @@ internal sealed class CommandOptions
         return index >= 0 && index + 1 < _args.Length ? _args[index + 1] : fallback;
     }
 
+    /// <summary>Every value given for a repeatable option, in order: <c>--path a --path b</c> gives both.</summary>
+    public IReadOnlyList<string> All(string name) =>
+        _args.Zip(_args.Skip(1)).Where(pair => pair.First == name).Select(pair => pair.Second).ToList();
+
     public int Int(string name) => int.Parse(Text(name, "0"), CultureInfo.InvariantCulture);
 
     /// <summary>The first of these options that was not given, or null when all were.</summary>

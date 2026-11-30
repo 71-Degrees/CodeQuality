@@ -11,9 +11,10 @@ namespace CodeQuality.Refactor;
 /// <summary>The C# files a refactor command may rewrite: under the given folders, minus build output and any folder the site's quality.json leaves out.</summary>
 internal static class CSharpFiles
 {
-    public static IReadOnlyList<string> Under(string root, ToolConfig config, IEnumerable<string> folders) =>
+    /// <summary>The files matching <paramref name="pattern"/> (<c>*.cs</c> unless another kind is asked for, such as <c>*.razor</c>) under the folders, minus build output and skipped folders.</summary>
+    public static IReadOnlyList<string> Under(string root, ToolConfig config, IEnumerable<string> folders, string pattern = "*.cs") =>
         folders.Where(Directory.Exists)
-            .SelectMany(folder => Directory.EnumerateFiles(folder, "*.cs", SearchOption.AllDirectories))
+            .SelectMany(folder => Directory.EnumerateFiles(folder, pattern, SearchOption.AllDirectories))
             .Where(file => IsOurs(file, root, config))
             .ToList();
 

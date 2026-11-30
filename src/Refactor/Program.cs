@@ -17,6 +17,7 @@
 //
 //   <refactor> log-empty-catches [--apply]   # every empty catch in a type with a logger gets a debug line saying what it ignored (the owner's no-empty-catch rule)
 //   <refactor> escape-non-ascii [--path DIR] [--apply]   # non-ASCII characters in string and char literals become \u escapes (the owner's rule, 2026-11-05)
+//   <refactor> add-initializer --type T --member M --value "EXPR" --path DIR [--apply]   # adds M = EXPR to every creation of T that does not set it; new() and Razor @code are listed, not changed
 //
 // After --apply: build, run the tests, review the diff, commit. Warnings no fixer can fix safely are listed as "left for a person".
 
@@ -45,8 +46,10 @@ internal static class Program
                 return await LambdasToMethodsCommand.RunAsync(args);
             case "escape-non-ascii":
                 return await EscapeNonAsciiCommand.RunAsync(args);
+            case "add-initializer":
+                return await AddInitializerCommand.RunAsync(args);
             default:
-                Console.Error.WriteLine($"Usage:{Environment.NewLine}  fix-analyzers [--apply] [--rules CA1816,CA1305] [--target PROJECT]   (dry run unless --apply){Environment.NewLine}  {ExtractBlockCommand.Usage}{Environment.NewLine}  {LambdasToMethodsCommand.Usage}{Environment.NewLine}  {LogEmptyCatchesCommand.Usage}{Environment.NewLine}  {EscapeNonAsciiCommand.Usage}");
+                Console.Error.WriteLine($"Usage:{Environment.NewLine}  fix-analyzers [--apply] [--rules CA1816,CA1305] [--target PROJECT]   (dry run unless --apply){Environment.NewLine}  {ExtractBlockCommand.Usage}{Environment.NewLine}  {LambdasToMethodsCommand.Usage}{Environment.NewLine}  {LogEmptyCatchesCommand.Usage}{Environment.NewLine}  {EscapeNonAsciiCommand.Usage}{Environment.NewLine}  {AddInitializerCommand.Usage}");
                 return 2;
         }
     }

@@ -40,6 +40,9 @@ internal static partial class SourceText
 
     public static SyntaxNode Parse(string text) => CSharpSyntaxTree.ParseText(text).GetRoot();
 
+    /// <summary>The zero-based line a text offset falls on, counting line feeds (a carriage return belongs to the line it ends).</summary>
+    public static int LineIndex(string text, int offset) => text.AsSpan(0, offset).Count('\n');
+
     public static string NewLine(string text) => text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
 
     /// <summary>The type declaration whose name sits at the offset.</summary>
