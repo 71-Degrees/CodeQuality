@@ -53,7 +53,7 @@ internal static partial class MemberRename
         var member = "'" + Regex.Escape(request.Member) + "'";
         return error.Rule switch
         {
-            "CS1061" or "CS0117" => Regex.IsMatch(error.Message, "^" + type + " does not contain a definition for " + member),
+            "CS1061" or "CS0117" => Regex.IsMatch(error.Message, "^" + type + " does not contain a definition for " + member) || IsInferredTupleUse(error.Message, request, member),
             "CS1739" => Regex.IsMatch(error.Message, "for " + type + " does not have a parameter named " + member),
             "CS0103" => error.Message.StartsWith("The name " + member + " does not exist", StringComparison.Ordinal) && declaringFiles.Contains(Path.GetFullPath(error.File)),
             _ => false,
@@ -99,6 +99,12 @@ internal static partial class MemberRename
     {
         ArgumentNullException.ThrowIfNull(request);
         var offset = SourceText.Offset(text, line, column);
+        // A null-conditional use (a?.Id) is reported at the dot of ".Id", not at the name.
+        if (offset < text.Length && text[offset] == '.')
+        {
+            offset++;
+        }
+
         if (!IsWordAt(text, offset, request.Member))
         {
             return null;
@@ -115,6 +121,11 @@ internal static partial class MemberRename
         var lineStart = text.LastIndexOf('\n', Math.Max(0, offset - 1)) + 1;
         return text.AsSpan(lineStart, offset - lineStart).Contains("nameof(", StringComparison.Ordinal);
     }
+
+    // A tuple built from the renamed member ((a.Id, a.Title)) took its element name from it, so after the rename its element is the new name and a later use
+    // of the old element name fails on the tuple type: that use follows the rename as well.
+    private static bool IsInferredTupleUse(string message, MemberRenameRequest request, string member) =>
+        Regex.IsMatch(message, @"^'\([^']*\b" + Regex.Escape(request.NewName) + @"\b[^']*\)' does not contain a definition for " + member);
 
     private static string KeepJsonName(string text, int at, string attribute) => Usings.Ensure(text.Insert(at, attribute), JsonNamespace);
 

@@ -45,6 +45,8 @@ public sealed class MemberRenameTests
     [InlineData("CS1061", "'Shop' does not contain a definition for 'Id'", false)]
     [InlineData("CS1061", "'Album' does not contain a definition for 'Identity'", false)]
     [InlineData("CS0246", "The type or namespace name 'Album' could not be found", false)]
+    [InlineData("CS1061", "'(string AlbumId, string CatalogId)' does not contain a definition for 'Id' and no accessible extension method", true)]
+    [InlineData("CS1061", "'(string Id2, string CatalogId)' does not contain a definition for 'Id'", false)]
     public void OnlyUsesOfTheRenamedMember_AreTheCommandsErrors(string rule, string message, bool expected) =>
         Assert.Equal(expected, MemberRename.Concerns(new BuildError(rule, "C:\\x\\A.cs", 1, 1, message), Request, new HashSet<string>()));
 
@@ -64,6 +66,10 @@ public sealed class MemberRenameTests
 
         Assert.Equal("class C { string F(Album a) => a.AlbumId + a.Identity; }", MemberRename.FixAt(text, 1, 34, Request, isCSharp: true));
     }
+
+    [Fact]
+    public void ANullConditionalUse_ReportedAtItsDot_IsRenamed() =>
+        Assert.Equal("var id = a?.AlbumId;", MemberRename.FixAt("var id = a?.Id;", 1, 12, Request, isCSharp: true));
 
     [Fact]
     public void APositionThatIsNotTheOldName_IsLeftForAPerson() =>
