@@ -18,21 +18,12 @@ internal static class AddInitializerCommand
 {
     public const string Usage = "add-initializer --type TYPE --member MEMBER --value \"EXPR\" --path DIR [--path DIR ...] [--apply] [--allow-dirty]   (a dry run unless --apply)";
 
-    private static readonly byte[] Bom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: true).GetPreamble();
-
     private sealed record FileRewrite(string Path, bool HasBom, InitializerRewrite Result);
 
     public static async Task<int> RunAsync(string[] args)
     {
         var options = new CommandOptions(args);
-        if (options.Required("--type", "--member", "--value", "--path") is { } missing)
-        {
-            Console.Error.WriteLine($"Missing {missing}.{Environment.NewLine}Usage: {Usage}");
-            return 2;
-        }
-
-        var root = Repo.FindRoot();
-        if (!await CommandSetup.TreeIsReadyAsync(options, root))
+        if (await CommandSetup.StartAsync(options, Usage, "--type", "--member", "--value", "--path") is not { } root)
         {
             return 2;
         }
@@ -67,10 +58,7 @@ internal static class AddInitializerCommand
     /// <summary>Reads one file, keeping its byte-order mark (if any) so writing it back leaves the encoding as it was.</summary>
     private static FileRewrite RewriteFile(string path, InitializerRequest request)
     {
-        var bytes = File.ReadAllBytes(path);
-        var hasBom = bytes.Take(Bom.Length).SequenceEqual(Bom);
-        var start = hasBom ? Bom.Length : 0;
-        var text = Encoding.UTF8.GetString(bytes, start, bytes.Length - start);
+        var (text, hasBom) = Utf8File.Read(path);
         return new FileRewrite(path, hasBom, InitializerRewriter.Rewrite(text, request));
     }
 
@@ -78,7 +66,7 @@ internal static class AddInitializerCommand
     {
         foreach (var rewrite in rewrites.Where(r => r.Result.Changed > 0))
         {
-            File.WriteAllText(rewrite.Path, rewrite.Result.Text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: rewrite.HasBom));
+            Utf8File.Write(rewrite.Path, rewrite.Result.Text, rewrite.HasBom);
         }
     }
 

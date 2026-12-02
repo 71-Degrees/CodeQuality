@@ -19,6 +19,8 @@
 //   <refactor> escape-non-ascii [--path DIR] [--apply]   # non-ASCII characters in string and char literals become \u escapes (the owner's rule, 2026-11-05)
 //   <refactor> add-initializer --type T --member M --value "EXPR" --path DIR [--apply]   # adds M = EXPR to every creation of T that does not set it; new() and Razor @code are listed, not changed
 //
+//   <refactor> rename-member --type T --member Id --to TId [--keep-json] [--apply]   # renames a property and every use the compiler finds, round after round; --keep-json keeps the stored JSON name
+//
 // After --apply: build, run the tests, review the diff, commit. Warnings no fixer can fix safely are listed as "left for a person".
 
 using CodeQuality.Common;
@@ -48,8 +50,10 @@ internal static class Program
                 return await EscapeNonAsciiCommand.RunAsync(args);
             case "add-initializer":
                 return await AddInitializerCommand.RunAsync(args);
+            case "rename-member":
+                return await RenameMemberCommand.RunAsync(args);
             default:
-                Console.Error.WriteLine($"Usage:{Environment.NewLine}  fix-analyzers [--apply] [--rules CA1816,CA1305] [--target PROJECT]   (dry run unless --apply){Environment.NewLine}  {ExtractBlockCommand.Usage}{Environment.NewLine}  {LambdasToMethodsCommand.Usage}{Environment.NewLine}  {LogEmptyCatchesCommand.Usage}{Environment.NewLine}  {EscapeNonAsciiCommand.Usage}{Environment.NewLine}  {AddInitializerCommand.Usage}");
+                Console.Error.WriteLine($"Usage:{Environment.NewLine}  fix-analyzers [--apply] [--rules CA1816,CA1305] [--target PROJECT]   (dry run unless --apply){Environment.NewLine}  {ExtractBlockCommand.Usage}{Environment.NewLine}  {LambdasToMethodsCommand.Usage}{Environment.NewLine}  {LogEmptyCatchesCommand.Usage}{Environment.NewLine}  {EscapeNonAsciiCommand.Usage}{Environment.NewLine}  {AddInitializerCommand.Usage}{Environment.NewLine}  {RenameMemberCommand.Usage}");
                 return 2;
         }
     }
