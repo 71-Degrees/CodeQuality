@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import js from '@eslint/js';
 import globals from 'globals';
 
@@ -7,6 +8,11 @@ import globals from 'globals';
 // CrateDigger's map helper (2026-11-16). It is the union of what TriviaNight and CrateDigger ran on their own until 2026-11-24 (decision D2
 // in docs/plans/standalone-quality.md). A repo's page globals (its own namespace, L for Leaflet, Blazor) come from its quality.json
 // "scriptGlobals" and reach ESLint as --global flags. Vendored code under wwwroot/lib is not ours and is not linted.
+//
+// A script that imports or exports is a module (TriviaNight's broadcast pages, 2026-12-22): it gets the same rules, read as a module, whose
+// top-level names are its own and never reach window. It is told apart by its content, so no repo has to list its modules.
+const isModule = (path) => path.endsWith('.js') && /^(import|export)\s/m.test(readFileSync(path, 'utf8'));
+
 export default [
     { ignores: ['**/lib/**'] },
     js.configs.recommended,
@@ -30,4 +36,5 @@ export default [
             'require-atomic-updates': 'off',
         },
     },
+    { files: [isModule], languageOptions: { sourceType: 'module' } },
 ];
