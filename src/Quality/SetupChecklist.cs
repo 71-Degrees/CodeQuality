@@ -133,7 +133,7 @@ internal static class SetupChecklist
     /// <summary>The draft costs nothing; what costs is reading it (about 150-400 tokens a page) and fixing the names and steps, plus 2-4k of overhead. Writing the list by hand instead would cost 35-80% more of the markup and tests read in.</summary>
     private static TokenRange FeaturesTokens(SiteSize site) =>
         TokenRange.Fixed(site.Pages * 150 + 2_000, site.Pages * 400 + 4_000,
-            $"the draft costs none; Claude only reads and corrects it ({site.Pages} pages). Writing it by hand would read ~{site.RazorTokens / 1000}k tokens of markup and ~{site.TestTokens / 1000}k of tests first");
+            $"the draft costs none; Claude only reads and corrects it ({site.Pages} pages). Writing it by hand would read ~{site.MarkupTokens / 1000}k tokens of markup and ~{site.TestTokens / 1000}k of tests first");
 
     /// <summary>About one journey per three pages, each 8-18k tokens to write, run and debug.</summary>
     private static TokenRange BrowserTestsTokens(SiteSize site)

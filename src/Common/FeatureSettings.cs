@@ -26,4 +26,7 @@ public sealed class FeatureSettings
 
     /// <summary>How many days of git history count as "changed lately" for a function's source. Default 90.</summary>
     public int ChurnDays { get; init; } = 90;
+
+    /// <summary>The static (HTML and TypeScript) pages of the site, when it has any. Absent: the map reads Razor pages only.</summary>
+    public StaticPageSettings? StaticPages { get; init; }
 }

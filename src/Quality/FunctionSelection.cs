@@ -29,8 +29,9 @@ internal static partial class FunctionSelection
     /// <summary>
     /// The functions that own these addresses. An address belongs to the function whose own address is the longest start of it ("/wave/strands/update" to the one for "/wave/strands", not the one for "/wave");
     /// the home page ("/") only ever matches itself. A function's address with a parameter ("/chronicle/{Slug}") counts up to the brace.
+    /// With <paramref name="exactFirst"/> (a site with static pages, whose addresses come as whole templates) a function listing the very same template comes before that rule.
     /// </summary>
-    internal static IReadOnlyList<FeatureFunction> Owning(FeatureRegistryFile registry, IEnumerable<string> addresses)
+    internal static IReadOnlyList<FeatureFunction> Owning(FeatureRegistryFile registry, IEnumerable<string> addresses, bool exactFirst = false)
     {
         var owned = new List<FeatureFunction>();
         foreach (var address in addresses)
@@ -38,6 +39,14 @@ internal static partial class FunctionSelection
             if (address == "/")
             {
                 owned.AddRange(registry.Functions.Where(f => f.Routes.Contains("/")));
+                continue;
+            }
+
+            // A function that lists this exact template ("/shops/{shopId}/manage") owns it outright; the longest-start rule is only for addresses no function lists.
+            var exact = exactFirst ? registry.Functions.Where(f => f.Routes.Any(r => SameTemplate(r, address))).ToList() : [];
+            if (exact.Count > 0)
+            {
+                owned.AddRange(exact);
                 continue;
             }
 
@@ -56,6 +65,19 @@ internal static partial class FunctionSelection
 
         return owned.DistinctBy(f => f.Id).ToList();
     }
+
+    /// <summary>Two route templates are the same when every segment is equal, or both segments are parameters ("{shopId}" and "{id}" are the same place in a route).</summary>
+    private static bool SameTemplate(string route, string address)
+    {
+        var left = route.TrimEnd('/').Split('/');
+        var right = address.TrimEnd('/').Split('/');
+        return left.Length == right.Length && left.Zip(right).All(p => SameSegment(p.First, p.Second));
+    }
+
+    private static bool SameSegment(string left, string right) =>
+        left.Equals(right, StringComparison.OrdinalIgnoreCase) || (IsParameter(left) && IsParameter(right));
+
+    private static bool IsParameter(string segment) => segment.StartsWith('{') && segment.EndsWith('}');
 
     /// <summary>"/chronicle/{Slug}/map" is "/chronicle": the fixed start of a route.</summary>
     private static string BaseOf(string route)

@@ -66,7 +66,7 @@ public class FeatureDetailsTests
         var function = new FeatureFunction { Id = "host", Routes = ["/host/{QuizId}"] };
         var pages = FeatureMap.DiscoverPages(Razor);
 
-        var details = FeatureDetails.For(function, pages, Razor, ByStem(), new Dictionary<string, string>(), changes, new Dictionary<string, string>(), []);
+        var details = FeatureDetails.For(function, pages, new(Razor, ByStem()), new(new Dictionary<string, string>(), changes, new Dictionary<string, string>(), []));
 
         Assert.Equal(2, details.Changes);
     }
@@ -95,7 +95,7 @@ public class FeatureDetailsTests
         var function = new FeatureFunction { Id = "x", Docs = ["accounts.md", "gone.md"] };
         var docs = new Dictionary<string, string> { ["accounts.md"] = "text" };
 
-        var details = FeatureDetails.For(function, [], Razor, ByStem(), new Dictionary<string, string>(), new Dictionary<string, HashSet<string>>(), docs, []);
+        var details = FeatureDetails.For(function, [], new(Razor, ByStem()), new(new Dictionary<string, string>(), new Dictionary<string, HashSet<string>>(), docs, []));
 
         Assert.Equal(["accounts.md"], details.Docs);
     }
@@ -106,7 +106,7 @@ public class FeatureDetailsTests
         var function = new FeatureFunction { Id = "host", Routes = ["/host/{QuizId}"] };
         var pages = FeatureMap.DiscoverPages(Razor);
 
-        var details = FeatureDetails.For(function, pages, Razor, ByStem(), new Dictionary<string, string>(), new Dictionary<string, HashSet<string>>(), new Dictionary<string, string>(), ["Shared/Lobby"]);
+        var details = FeatureDetails.For(function, pages, new(Razor, ByStem()), new(new Dictionary<string, string>(), new Dictionary<string, HashSet<string>>(), new Dictionary<string, string>(), ["Shared/Lobby"]));
 
         Assert.Equal(["src/Shared/Lobby.razor"], details.Sensitive);
     }
@@ -137,7 +137,7 @@ public class FeatureDetailsTests
         var function = new FeatureFunction { Id = "x", Steps = ["Click Host this event", "Click Ghost button"] };
         var razor = new Dictionary<string, string> { ["src/A.razor"] = "<button>Host this event</button>" };
 
-        var details = FeatureDetails.For(function, [], razor, new Dictionary<string, string>(), new Dictionary<string, string>(), new Dictionary<string, HashSet<string>>(), new Dictionary<string, string>(), []);
+        var details = FeatureDetails.For(function, [], new(razor, new Dictionary<string, string>()), new(new Dictionary<string, string>(), new Dictionary<string, HashSet<string>>(), new Dictionary<string, string>(), []));
 
         Assert.Equal(["Click Ghost button"], details.UnfoundSteps);
     }

@@ -37,14 +37,28 @@ internal static class ChangedFiles
     internal static IReadOnlyList<string> BrowserScripts(IEnumerable<string> files, ToolConfig config) =>
         [.. files.Where(f => ScriptTools.IsOwnScript(f, config.ScriptIgnore))];
 
-    /// <summary>The C# and Razor files among them that the full scan would also look at: under a source or test folder and not in a skipped place.</summary>
-    internal static IReadOnlyList<ChangedSource> Sources(IEnumerable<string> files, ToolConfig config)
+    /// <summary>
+    /// The source files among them that the full scan would also look at: C# and Razor under a source or test folder, and a site's static pages (client HTML and TypeScript under its
+    /// client folder, tests there included) when the site has them. A static page is a test file when it lies under the client folder's tests.
+    /// </summary>
+    internal static IReadOnlyList<ChangedSource> Sources(IEnumerable<string> files, ToolConfig config, StaticPageSettings? staticPages = null)
     {
         var result = new List<ChangedSource>();
         foreach (var file in files)
         {
+            if (Smells.IsSkipped(file, config))
+            {
+                continue;
+            }
+
+            if (staticPages is not null && IsStaticFile(file) && StaticPages.InFolder(staticPages, file))
+            {
+                result.Add(new ChangedSource(file, IsTest: InFolder(file, [StaticPages.FolderOf(staticPages) + "/" + staticPages.Tests])));
+                continue;
+            }
+
             var isSource = file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) || file.EndsWith(".razor", StringComparison.OrdinalIgnoreCase);
-            if (!isSource || Smells.IsSkipped(file, config))
+            if (!isSource)
             {
                 continue;
             }
@@ -61,6 +75,9 @@ internal static class ChangedFiles
 
         return result;
     }
+
+    private static bool IsStaticFile(string file) =>
+        file.EndsWith(".html", StringComparison.OrdinalIgnoreCase) || file.EndsWith(".ts", StringComparison.OrdinalIgnoreCase);
 
     private static bool InFolder(string file, IEnumerable<string> folders) =>
         folders.Any(folder => file.StartsWith(folder.Trim('/', '\\') + "/", StringComparison.OrdinalIgnoreCase));

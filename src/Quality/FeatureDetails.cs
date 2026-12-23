@@ -26,34 +26,34 @@ internal static partial class FeatureDetails
     [GeneratedRegex(@"^\|\s*`([^`]+)`\s*\|\s*([A-Za-z]+)\s*\|", RegexOptions.Multiline)]
     private static partial Regex ClassifiedRow();
 
-    [GeneratedRegex(@"<([A-Z][A-Za-z0-9]+)[\s/>]")]
-    private static partial Regex ComponentTag();
-
     private static readonly string[] Interesting = ["Repository", "Store", "Client", "Service", "Gateway", "Processor", "Access", "Conductor", "Gate", "Mailer", "Recorder"];
 
-    /// <summary>A page's own file and the files of the components it shows, directly or through each other (layouts are left out: they belong to every page).</summary>
-    internal static List<string> FilesOf(string file, IReadOnlyDictionary<string, string> razor, IReadOnlyDictionary<string, string> byStem, HashSet<string>? seen = null)
+    /// <summary>
+    /// A page's own markup file and the files it uses, directly or through each other (see <see cref="FeatureMap.UsedFiles"/>); layouts are left out: they belong to every page.
+    /// The C# file that maps a static page is added by the caller, since it is not markup.
+    /// </summary>
+    internal static List<string> FilesOf(string file, IReadOnlyDictionary<string, string> markup, IReadOnlyDictionary<string, string> byStem, HashSet<string>? seen = null)
     {
         seen ??= [];
         var files = new List<string>();
-        if (!seen.Add(file) || !razor.TryGetValue(file, out var text))
+        if (!seen.Add(file) || !markup.TryGetValue(file, out var text))
         {
             return files;
         }
 
         files.Add(file);
-        foreach (var stem in ComponentTag().Matches(text).Select(m => m.Groups[1].Value).Distinct().Where(byStem.ContainsKey))
+        foreach (var used in FeatureMap.UsedFiles(file, text, markup, byStem))
         {
-            files.AddRange(FilesOf(byStem[stem], razor, byStem, seen));
+            files.AddRange(FilesOf(used, markup, byStem, seen));
         }
 
         return files;
     }
 
     /// <summary>The services and stores the files ask for (<c>@inject</c>), framework plumbing left out, each with its classification from the performance notes.</summary>
-    internal static List<Dependency> DependenciesOf(IEnumerable<string> files, IReadOnlyDictionary<string, string> razor, IReadOnlyDictionary<string, string> classes)
+    internal static List<Dependency> DependenciesOf(IEnumerable<string> files, IReadOnlyDictionary<string, string> markup, IReadOnlyDictionary<string, string> classes)
     {
-        var names = files.Where(razor.ContainsKey).SelectMany(f => Inject().Matches(razor[f]).Select(m => ShortName(m.Groups[1].Value))).Distinct(StringComparer.Ordinal);
+        var names = files.Where(markup.ContainsKey).SelectMany(f => Inject().Matches(markup[f]).Select(m => ShortName(m.Groups[1].Value))).Distinct(StringComparer.Ordinal);
         return names
             .Where(n => classes.ContainsKey(n) || Interesting.Any(i => n.EndsWith(i, StringComparison.Ordinal)))
             .OrderBy(n => n, StringComparer.Ordinal)
@@ -160,17 +160,29 @@ internal static partial class FeatureDetails
     internal static List<string> UnfoundSteps(IEnumerable<string> steps, string corpus) =>
         steps.Where(step => ControlsNamedBy(step).Any(name => !corpus.Contains(name, StringComparison.OrdinalIgnoreCase))).ToList();
 
-    public static FunctionDetails For(
-        FeatureFunction function, IReadOnlyList<FeatureMap.PageInfo> pages, IReadOnlyDictionary<string, string> razor, IReadOnlyDictionary<string, string> byStem,
-        IReadOnlyDictionary<string, string> classes, IReadOnlyDictionary<string, HashSet<string>> changes, IReadOnlyDictionary<string, string> docs, IEnumerable<string> sensitive, string? corpus = null)
+    /// <summary>The markup of the site, and each file's component name, so a file's uses can be followed.</summary>
+    internal sealed record MarkupIndex(IReadOnlyDictionary<string, string> Markup, IReadOnlyDictionary<string, string> ByStem);
+
+    /// <summary>The performance classes, the commit history, the docs and the sensitive paths the details are read against.</summary>
+    internal sealed record DetailSources(IReadOnlyDictionary<string, string> Classes, IReadOnlyDictionary<string, HashSet<string>> Changes, IReadOnlyDictionary<string, string> Docs, IEnumerable<string> Sensitive);
+
+    public static FunctionDetails For(FeatureFunction function, IReadOnlyList<FeatureMap.PageInfo> pages, MarkupIndex index, DetailSources sources, string? corpus = null)
     {
         var files = function.Routes
             .SelectMany(r => pages.Where(p => string.Equals(p.Route, r, StringComparison.OrdinalIgnoreCase)))
-            .SelectMany(p => FilesOf(p.File, razor, byStem))
+            .SelectMany(p => PageFiles(p, index.Markup, index.ByStem))
             .Distinct(StringComparer.Ordinal)
             .ToList();
-        var commits = files.SelectMany(f => changes.TryGetValue(f, out var c) ? c : []).Distinct(StringComparer.Ordinal).Count();
-        var explaining = DocsMentioning(function.Routes, docs).Union(function.Docs.Where(docs.ContainsKey)).OrderBy(d => d, StringComparer.Ordinal).ToList();
-        return new FunctionDetails(files, DependenciesOf(files, razor, classes), commits, explaining, ReleasePanel.Sensitive(files, sensitive), UnfoundSteps(function.Steps, corpus ?? string.Join(Environment.NewLine, razor.Values)));
+        var commits = files.SelectMany(f => sources.Changes.TryGetValue(f, out var c) ? c : []).Distinct(StringComparer.Ordinal).Count();
+        var explaining = DocsMentioning(function.Routes, sources.Docs).Union(function.Docs.Where(sources.Docs.ContainsKey)).OrderBy(d => d, StringComparer.Ordinal).ToList();
+        var text = corpus ?? string.Join(Environment.NewLine, index.Markup.Values);
+        return new FunctionDetails(files, DependenciesOf(files, index.Markup, sources.Classes), commits, explaining, ReleasePanel.Sensitive(files, sources.Sensitive), UnfoundSteps(function.Steps, text));
+    }
+
+    // A page's markup and what it uses, and for a static page the C# file that maps it: that file holds the page's data, so its churn and sensitive paths count.
+    private static IEnumerable<string> PageFiles(FeatureMap.PageInfo page, IReadOnlyDictionary<string, string> markup, IReadOnlyDictionary<string, string> byStem)
+    {
+        var files = FilesOf(page.File, markup, byStem);
+        return page.MappedIn is null ? files : files.Append(page.MappedIn);
     }
 }

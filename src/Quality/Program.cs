@@ -189,8 +189,14 @@ internal static class Program
             return await FeaturesGenerateAsync(root, ToolConfig.Load(root));
         }
 
-        var path = await FeatureMap.WriteAsync(root, ToolConfig.Load(root));
+        var config = ToolConfig.Load(root);
+        var path = await FeatureMap.WriteAsync(root, config);
         Console.WriteLine($"Feature map: {path}");
+        if (StaticPages.Load(root, config) is { Unmapped.Count: > 0 } site)
+        {
+            Console.WriteLine($"Static pages with no address mapped in C# (add them to features.staticPages.addresses): {string.Join(", ", site.Unmapped)}");
+        }
+
         if (options.Flag("--open"))
         {
             HtmlReport.Open(path, force: true);

@@ -4,15 +4,16 @@
  * ---------------------------------------------------------------------------
  */
 
+using System.Text;
 using CodeQuality.Common;
 
 namespace CodeQuality.Quality;
 
-/// <summary>How big the site is where it matters for what Claude would have to read: routable pages, Razor markup and test code (bytes).</summary>
-internal sealed record SiteSize(int Pages, long RazorBytes, long TestBytes)
+/// <summary>How big the site is where it matters for what Claude would have to read: routable pages, page markup (Razor, and a static site's client HTML and script) and test code (bytes).</summary>
+internal sealed record SiteSize(int Pages, long MarkupBytes, long TestBytes)
 {
     /// <summary>Roughly four characters to a token.</summary>
-    public long RazorTokens => RazorBytes / 4;
+    public long MarkupTokens => MarkupBytes / 4;
 
     public long TestTokens => TestBytes / 4;
 
@@ -21,7 +22,9 @@ internal sealed record SiteSize(int Pages, long RazorBytes, long TestBytes)
         var razor = FeatureMap.Files(root, config.SourceFolders, "*.razor", config).Select(f => new FileInfo(f.Path)).ToList();
         var pages = FeatureMap.Files(root, config.SourceFolders, "*.razor", config).Count(f => File.ReadLines(f.Path).Any(l => l.StartsWith("@page ", StringComparison.Ordinal)));
         var tests = FeatureMap.Files(root, config.TestFolders, "*.cs", config).Sum(f => new FileInfo(f.Path).Length);
-        return new SiteSize(pages, razor.Sum(f => f.Length), tests);
+        var site = StaticPages.Load(root, config);
+        var staticBytes = site is null ? 0 : site.Files.Values.Sum(text => (long)Encoding.UTF8.GetByteCount(text));
+        return new SiteSize(pages + (site?.Pages.Count ?? 0), razor.Sum(f => f.Length) + staticBytes, tests);
     }
 }
 

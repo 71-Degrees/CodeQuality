@@ -84,7 +84,7 @@ internal static class SetupCommand
             : $"Setup: {outstanding.Count} of {statuses.Count} first-run items are outstanding, best value for the time first:");
         if (outstanding.Count > 0)
         {
-            text.AppendLine($"  Tokens are what Claude's own reading and writing would use of your session, estimated from this site's size ({site.Pages} pages, {site.RazorBytes / 1024} KB markup, {site.TestBytes / 1024} KB tests) against one {TokenRange.Session / 1000}k-token context window. Work done by the .NET tool costs none. Estimates, not measurements.");
+            text.AppendLine($"  Tokens are what Claude's own reading and writing would use of your session, estimated from this site's size ({site.Pages} pages, {site.MarkupBytes / 1024} KB markup, {site.TestBytes / 1024} KB tests) against one {TokenRange.Session / 1000}k-token context window. Work done by the .NET tool costs none. Estimates, not measurements.");
         }
 
         var number = 0;

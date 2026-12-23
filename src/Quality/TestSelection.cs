@@ -29,6 +29,9 @@ internal static partial class TestSelection
     /// <summary>Names shorter than this are too common to mean anything when found in a test (Id, Url, Map).</summary>
     private const int MinNameLength = 4;
 
+    /// <summary>The shortest fixed start of a static page's route that a test may be matched on ("/shops" yes, "/{x}" no).</summary>
+    private const int MinFixedRoute = 3;
+
     [GeneratedRegex(@"\b(?:class|record|struct|interface|enum)\s+(?<name>[A-Za-z_]\w*)")]
     private static partial Regex Declaration();
 
@@ -49,9 +52,14 @@ internal static partial class TestSelection
         return at < 0 ? string.Empty : stripped[at..];
     }
 
-    /// <summary>The type names a file declares; a Razor page or component is also known by its file name.</summary>
+    /// <summary>The type names a C# or Razor file declares; a Razor page or component is also known by its file name. Client markup and script declare none: their pages are found by address.</summary>
     internal static IReadOnlyList<string> DeclaredNames(string relativePath, string text)
     {
+        if (relativePath.EndsWith(".ts", StringComparison.OrdinalIgnoreCase) || relativePath.EndsWith(".html", StringComparison.OrdinalIgnoreCase))
+        {
+            return [];
+        }
+
         var names = Declaration().Matches(CodeOnly(relativePath, text)).Select(m => m.Groups["name"].Value).ToList();
         if (relativePath.EndsWith(".razor", StringComparison.OrdinalIgnoreCase))
         {
@@ -126,15 +134,15 @@ internal static partial class TestSelection
     /// names; the site's function list says which function owns each and which test classes are about it. Types a changed C# file declares still select the tests that name them (unit tests), but a test that only
     /// passes through a page on its way somewhere else (every flow test signs in) is not selected for it. A file that reaches no function and no test is listed, not run for.
     /// </summary>
-    internal static TestPlan PlanByFunction(string root, IReadOnlyList<ChangedSource> changed, IReadOnlyList<string> testProjects, IReadOnlyList<string> sourceFolders, FeatureRegistryFile registry)
+    internal static TestPlan PlanByFunction(string root, IReadOnlyList<ChangedSource> changed, IReadOnlyList<string> testProjects, IReadOnlyList<string> sourceFolders, FeatureRegistryFile registry, StaticSite? site)
     {
         var wanted = changed.Where(c => !c.IsTest).Select(c => (c.Relative, Text: File.ReadAllText(Path.Combine(root, c.Relative)))).ToList();
         var touched = new List<FeatureFunction>();
         var reached = new HashSet<string>(StringComparer.Ordinal);
-        var addressesByFile = wanted.ToDictionary(w => w.Relative, w => AddressesOf(root, sourceFolders, w.Relative, w.Text));
+        var addressesByFile = wanted.ToDictionary(w => w.Relative, w => AddressesOf(root, sourceFolders, site, w.Relative, w.Text));
         foreach (var (file, addresses) in addressesByFile)
         {
-            var owners = FunctionSelection.Owning(registry, addresses);
+            var owners = FunctionSelection.Owning(registry, addresses, exactFirst: site is not null);
             touched.AddRange(owners);
             if (owners.Any(o => o.Tests.Length > 0))
             {
@@ -142,71 +150,109 @@ internal static partial class TestSelection
             }
         }
 
-        var functionTests = touched.SelectMany(f => f.Tests).Select(t => t.Split('.')[0]).ToHashSet(StringComparer.Ordinal);
-        var names = wanted.Where(w => w.Relative.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
-            .Select(w => (w.Relative, Names: DeclaredNames(w.Relative, w.Text).Where(n => !Ubiquitous.Contains(n)).ToList())).ToList();
-        var changedTests = changed.Where(c => c.IsTest).Select(c => Path.GetFullPath(Path.Combine(root, c.Relative))).ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-        var byProject = new Dictionary<string, IReadOnlyList<string>>();
-        var why = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var project in testProjects)
+        var context = new FunctionContext(
+            wanted.Where(w => w.Relative.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+                .Select(w => (w.Relative, Names: DeclaredNames(w.Relative, w.Text).Where(n => !Ubiquitous.Contains(n)).ToList())).ToList(),
+            touched.SelectMany(f => f.Tests).Select(t => t.Split('.')[0]).ToHashSet(StringComparer.Ordinal),
+            StaticPageSelection.ScriptClasses(site, changed),
+            changed.Where(c => c.IsTest).Select(c => Path.GetFullPath(Path.Combine(root, c.Relative))).ToHashSet(StringComparer.OrdinalIgnoreCase));
+        var selection = SelectAcross(testProjects, (path, text, tests) => PickByFunction(path, text, tests, context));
+        reached.UnionWith(selection.Hits);
+        if (selection.RanScript && site is not null)
         {
-            var classes = new List<string>();
-            foreach (var path in TestSources(Path.GetDirectoryName(project)!))
-            {
-                var text = File.ReadAllText(path);
-                var tests = TestClasses(text);
-                var direct = tests.Count == 0 ? [] : names.Select(n => (n.Relative, Hit: n.Names.FirstOrDefault(name => Mentions(text, name)))).Where(n => n.Hit is not null).ToList();
-                var byFunction = tests.FirstOrDefault(functionTests.Contains);
-                var edited = changedTests.Contains(Path.GetFullPath(path));
-                if (tests.Count > 0 && (direct.Count > 0 || byFunction is not null || edited))
-                {
-                    classes.AddRange(tests);
-                    reached.UnionWith(direct.Select(d => d.Relative));
-                    var reason = direct.Count > 0 ? $"mentions {direct[0].Hit} (from {Path.GetFileName(direct[0].Relative)})" : byFunction is not null ? $"named by a function of the site ({byFunction})" : "the test file itself changed";
-                    foreach (var test in tests)
-                    {
-                        why.TryAdd(test, reason);
-                    }
-                }
-            }
-
-            if (classes.Count > 0)
-            {
-                byProject[project] = classes.Distinct(StringComparer.Ordinal).ToList();
-            }
+            reached.UnionWith(StaticPageSelection.ChangedInFolder(site, changed));
         }
 
-        return new TestPlan(byProject, wanted.Select(w => w.Relative).Where(f => !reached.Contains(f)).ToList()) { Functions = touched.DistinctBy(f => f.Id).ToList(), Why = why };
+        return new TestPlan(selection.ByProject, wanted.Select(w => w.Relative).Where(f => !reached.Contains(f)).ToList())
+        {
+            Functions = touched.DistinctBy(f => f.Id).ToList(),
+            Why = selection.Why,
+        };
     }
 
-    /// <summary>The addresses a changed file stands for: a page its own and the pages that show it (the home page counts), a C# file the routes it names.</summary>
-    private static IReadOnlyList<string> AddressesOf(string root, IReadOnlyList<string> sourceFolders, string relative, string text)
+    /// <summary>The addresses a changed file stands for: a page its own and the pages that show it (the home page counts), a C# file the routes it names; a static page's files and the pages they draw when a site has static pages.</summary>
+    private static IReadOnlyList<string> AddressesOf(string root, IReadOnlyList<string> sourceFolders, StaticSite? site, string relative, string text)
     {
+        if (site is not null && StaticPages.InFolder(site.Settings, relative))
+        {
+            return StaticPageSelection.AddressesFor(site, relative, text);
+        }
+
         if (!relative.EndsWith(".razor", StringComparison.OrdinalIgnoreCase))
         {
-            return FunctionSelection.RoutesNamed(text);
+            var named = FunctionSelection.RoutesNamed(text);
+            return site is null ? named : [.. named.Concat(StaticPageSelection.AddressesFor(site, relative, text)).Distinct(StringComparer.Ordinal)];
         }
 
         var own = PageDirective().Matches(text).Select(m => m.Groups["route"].Value.TrimEnd('/')).Select(r => r.Length == 0 ? "/" : r);
         return [.. own.Concat(RoutesShowing(root, sourceFolders, relative)).Distinct(StringComparer.Ordinal)];
     }
 
-    internal static TestPlan Plan(string root, IReadOnlyList<ChangedSource> changed, IReadOnlyList<string> testProjects, IReadOnlyList<string>? sourceFolders = null, FeatureRegistryFile? registry = null)
+    /// <summary>
+    /// The tests for a change. With the site's function list (and the source folders) it is <see cref="PlanByFunction"/>; without it, a test is picked when it names a type the change declares
+    /// or a route the change shows. A static page's address is matched by its fixed start when it has a parameter, so a test naming "/shops/5" finds "/shops/{shopId}/manage".
+    /// </summary>
+    internal static TestPlan Plan(string root, IReadOnlyList<ChangedSource> changed, IReadOnlyList<string> testProjects, IReadOnlyList<string>? sourceFolders = null, FeatureRegistryFile? registry = null, StaticSite? site = null)
     {
         if (registry is not null && sourceFolders is not null)
         {
-            return PlanByFunction(root, changed, testProjects, sourceFolders, registry);
+            return PlanByFunction(root, changed, testProjects, sourceFolders, registry, site);
         }
 
-        var wanted = changed.Where(c => !c.IsTest)
-            .Select(c => (c.Relative, Names: DeclaredNames(c.Relative, File.ReadAllText(Path.Combine(root, c.Relative))),
-                Routes: sourceFolders is not null && c.Relative.EndsWith(".razor", StringComparison.OrdinalIgnoreCase) ? RoutesShowing(root, sourceFolders, c.Relative) : []))
-            .ToList();
-        var changedTests = changed.Where(c => c.IsTest).Select(c => Path.GetFullPath(Path.Combine(root, c.Relative))).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var context = new NameContext(
+            changed.Where(c => !c.IsTest).Select(c => WantedOf(root, c, sourceFolders, site)).ToList(),
+            StaticPageSelection.ScriptClasses(site, changed),
+            changed.Where(c => c.IsTest).Select(c => Path.GetFullPath(Path.Combine(root, c.Relative))).ToHashSet(StringComparer.OrdinalIgnoreCase));
+        var selection = SelectAcross(testProjects, (path, text, tests) => PickByName(path, text, tests, context));
+        if (selection.RanScript && site is not null)
+        {
+            selection.Hits.UnionWith(StaticPageSelection.ChangedInFolder(site, changed));
+        }
 
-        var byProject = new Dictionary<string, IReadOnlyList<string>>();
-        var mentioned = new HashSet<string>(StringComparer.Ordinal);
+        return new TestPlan(selection.ByProject, context.Wanted.Select(w => w.Relative).Where(f => !selection.Hits.Contains(f)).ToList());
+    }
+
+    /// <summary>The per-file rule of the function plan: a test file is picked when it names a type a change declares, a function of the site names it, or it runs the script tests, or it was edited.</summary>
+    private static FilePick? PickByFunction(string path, string text, IReadOnlyList<string> tests, FunctionContext context)
+    {
+        var direct = context.Names.Select(n => (n.Relative, Hit: n.Names.FirstOrDefault(name => Mentions(text, name)))).Where(n => n.Hit is not null).ToList();
+        var byFunction = tests.FirstOrDefault(context.FunctionTests.Contains);
+        var script = tests.Any(context.Scripts.Contains);
+        var edited = context.ChangedTests.Contains(Path.GetFullPath(path));
+        if (direct.Count == 0 && byFunction is null && !script && !edited)
+        {
+            return null;
+        }
+
+        var reason = direct.Count > 0 ? $"mentions {direct[0].Hit} (from {Path.GetFileName(direct[0].Relative)})"
+            : byFunction is not null ? $"named by a function of the site ({byFunction})"
+            : script ? "runs the script tests"
+            : "the test file itself changed";
+        return new FilePick(direct.Select(d => d.Relative).ToList(), script, reason);
+    }
+
+    /// <summary>The per-file rule without a function list: a test file is picked when it names a type a change declares, a route it shows, a static page's address, or runs the script tests, or it was edited.</summary>
+    private static FilePick? PickByName(string path, string text, IReadOnlyList<string> tests, NameContext context)
+    {
+        var hits = context.Wanted.Where(w => Matches(text, w)).Select(w => w.Relative).ToList();
+        var script = tests.Any(context.Scripts.Contains);
+        if (hits.Count == 0 && !script && !context.ChangedTests.Contains(Path.GetFullPath(path)))
+        {
+            return null;
+        }
+
+        return new FilePick(hits, script, hits.Count > 0 ? "names something in a changed file" : script ? "runs the script tests" : "the test file itself changed");
+    }
+
+    private static bool Matches(string text, (string Relative, List<string> Names, List<string> Routes, List<string> Static) wanted) =>
+        wanted.Names.Any(name => Mentions(text, name))
+        || wanted.Routes.Any(route => text.Contains("\"" + route, StringComparison.Ordinal))
+        || wanted.Static.Any(route => FixedRouteMentioned(text, route));
+
+    /// <summary>Runs one rule over every test file of every test project, collecting the classes it picks.</summary>
+    private static Selection SelectAcross(IEnumerable<string> testProjects, Func<string, string, IReadOnlyList<string>, FilePick?> pick)
+    {
+        var selection = new Selection();
         foreach (var project in testProjects)
         {
             var classes = new List<string>();
@@ -214,27 +260,48 @@ internal static partial class TestSelection
             {
                 var text = File.ReadAllText(path);
                 var tests = TestClasses(text);
-                if (tests.Count == 0)
+                var chosen = tests.Count == 0 ? null : pick(path, text, tests);
+                if (chosen is null)
                 {
                     continue;
                 }
 
-                var hits = wanted.Where(w => w.Names.Any(name => Mentions(text, name)) || w.Routes.Any(route => text.Contains("\"" + route, StringComparison.Ordinal)))
-                    .Select(w => w.Relative).ToList();
-                if (hits.Count > 0 || changedTests.Contains(Path.GetFullPath(path)))
+                classes.AddRange(tests);
+                selection.Hits.UnionWith(chosen.Hits);
+                selection.RanScript |= chosen.Script;
+                foreach (var test in tests)
                 {
-                    classes.AddRange(tests);
-                    mentioned.UnionWith(hits);
+                    selection.Why.TryAdd(test, chosen.Reason);
                 }
             }
 
             if (classes.Count > 0)
             {
-                byProject[project] = classes.Distinct(StringComparer.Ordinal).ToList();
+                selection.ByProject[project] = classes.Distinct(StringComparer.Ordinal).ToList();
             }
         }
 
-        return new TestPlan(byProject, wanted.Select(w => w.Relative).Where(f => !mentioned.Contains(f)).ToList());
+        return selection;
+    }
+
+    /// <summary>What a changed file is matched on in the plan without a function list: the types it declares, the routes it shows (a Razor page), and a static page's addresses.</summary>
+    private static (string Relative, List<string> Names, List<string> Routes, List<string> Static) WantedOf(string root, ChangedSource change, IReadOnlyList<string>? sourceFolders, StaticSite? site)
+    {
+        var text = File.ReadAllText(Path.Combine(root, change.Relative));
+        var names = DeclaredNames(change.Relative, text).ToList();
+        var routes = sourceFolders is not null && change.Relative.EndsWith(".razor", StringComparison.OrdinalIgnoreCase)
+            ? RoutesShowing(root, sourceFolders, change.Relative).ToList()
+            : new List<string>();
+        var statics = site is null ? new List<string>() : StaticPageSelection.AddressesFor(site, change.Relative, text).ToList();
+        return (change.Relative, names, routes, statics);
+    }
+
+    /// <summary>Whether a test names a static page's address: its literal route, or for a route with a parameter its fixed start when that start is long enough to be specific.</summary>
+    private static bool FixedRouteMentioned(string text, string route)
+    {
+        var brace = route.IndexOf('{', StringComparison.Ordinal);
+        var fixedPart = brace < 0 ? route : route[..brace].TrimEnd('/');
+        return fixedPart.Length >= MinFixedRoute && text.Contains("\"" + fixedPart, StringComparison.Ordinal);
     }
 
     /// <summary>The dotnet test filter that runs just these classes (xunit: <c>FullyQualifiedName~A|FullyQualifiedName~B</c>).</summary>
@@ -246,4 +313,32 @@ internal static partial class TestSelection
     private static IEnumerable<string> TestSources(string projectFolder) =>
         Directory.EnumerateFiles(projectFolder, "*.cs", SearchOption.AllDirectories)
             .Where(p => !p.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") && !p.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}"));
+
+    /// <summary>What one test file contributes under a rule: the changed files it reaches, whether it runs the script tests, and why.</summary>
+    private sealed record FilePick(IReadOnlyList<string> Hits, bool Script, string Reason);
+
+    /// <summary>The accumulated result of a rule over all test projects.</summary>
+    private sealed class Selection
+    {
+        public Dictionary<string, IReadOnlyList<string>> ByProject { get; } = new();
+
+        public HashSet<string> Hits { get; } = new(StringComparer.Ordinal);
+
+        public Dictionary<string, string> Why { get; } = new(StringComparer.Ordinal);
+
+        public bool RanScript { get; set; }
+    }
+
+    /// <summary>The inputs of the function rule.</summary>
+    private sealed record FunctionContext(
+        IReadOnlyList<(string Relative, List<string> Names)> Names,
+        IReadOnlySet<string> FunctionTests,
+        IReadOnlySet<string> Scripts,
+        IReadOnlySet<string> ChangedTests);
+
+    /// <summary>The inputs of the rule without a function list.</summary>
+    private sealed record NameContext(
+        IReadOnlyList<(string Relative, List<string> Names, List<string> Routes, List<string> Static)> Wanted,
+        IReadOnlySet<string> Scripts,
+        IReadOnlySet<string> ChangedTests);
 }

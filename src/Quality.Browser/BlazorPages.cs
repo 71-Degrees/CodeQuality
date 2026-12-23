@@ -30,17 +30,26 @@ public static class BlazorPages
         })();
         """;
 
-    /// <summary>Goes to the address and waits until the page is interactive: the Blazor runtime has started and no error or reconnect bar is showing.</summary>
+    /// <summary>Goes to the address and waits until the page is interactive (see <see cref="WaitUntilLiveAsync"/>).</summary>
     public static async Task GotoLiveAsync(this IPage page, string url, float timeoutMilliseconds = 30_000)
     {
         await page.GotoAsync(url, new PageGotoOptions { WaitUntil = WaitUntilState.NetworkIdle, Timeout = timeoutMilliseconds }).ConfigureAwait(false);
         await page.WaitUntilLiveAsync(timeoutMilliseconds).ConfigureAwait(false);
     }
 
-    /// <summary>Waits until the page in front is interactive (the runtime has started, no error or reconnect bar). Call it after anything that loads a new page, such as a click on a link: the click returns before the new page has begun to load, and typing into a page that is not live yet is lost.</summary>
+    /// <summary>
+    /// Waits until the page in front is interactive. A Blazor page: the runtime has started, its live connection has spoken, and no error or reconnect bar is showing. A static page
+    /// (client HTML that its own script fills in, with no Blazor runtime): its page template has been filled. Call it after anything that loads a new page, such as a click on a link: the click returns before the new page has begun to load, and typing into a page that is not live yet is lost.
+    /// </summary>
     public static async Task WaitUntilLiveAsync(this IPage page, float timeoutMilliseconds = 30_000)
     {
         await page.WaitForLoadStateAsync(LoadState.NetworkIdle, new PageWaitForLoadStateOptions { Timeout = timeoutMilliseconds }).ConfigureAwait(false);
+        if (!await LoadsBlazorAsync(page).ConfigureAwait(false))
+        {
+            await WaitForStaticPageAsync(page, timeoutMilliseconds).ConfigureAwait(false);
+            return;
+        }
+
         await page.WaitForFunctionAsync("() => window.Blazor !== undefined", null, new PageWaitForFunctionOptions { Timeout = timeoutMilliseconds }).ConfigureAwait(false);
         await WaitForLiveConnectionAsync(page).ConfigureAwait(false);
         await page.WaitForFunctionAsync(
@@ -48,6 +57,14 @@ public static class BlazorPages
             null,
             new PageWaitForFunctionOptions { Timeout = timeoutMilliseconds }).ConfigureAwait(false);
     }
+
+    /// <summary>A page loads the Blazor runtime when its markup has the runtime's script (or the runtime is already up); a static page loads none.</summary>
+    private static Task<bool> LoadsBlazorAsync(IPage page) =>
+        page.EvaluateAsync<bool>("""() => !!document.querySelector('script[src*="_framework/blazor"]') || window.Blazor !== undefined""");
+
+    /// <summary>A static page is ready when its script has filled in its page template, so the template that holds the page is gone.</summary>
+    private static async Task WaitForStaticPageAsync(IPage page, float timeoutMilliseconds) =>
+        await page.WaitForFunctionAsync("() => !document.querySelector('template[data-slot=\"page\"]')", null, new PageWaitForFunctionOptions { Timeout = timeoutMilliseconds }).ConfigureAwait(false);
 
     /// <summary>A page that is going to be live opens its connection within moments of loading; once it has, it is ready when the server has spoken. A page that opens none within the grace period is a static one.</summary>
     private static async Task WaitForLiveConnectionAsync(IPage page)

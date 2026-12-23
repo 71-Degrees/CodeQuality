@@ -28,9 +28,9 @@ internal static class QuickCommand
         var since = options.Text("--since", string.Empty);
         var commit = options.Text("--commit", string.Empty);
         var files = commit.Length > 0 ? await ChangedFiles.OfCommitAsync(root, commit) : await ChangedFiles.FindAsync(root, since.Length == 0 ? null : since);
-        var changed = ChangedFiles.Sources(files, config);
+        var changed = ChangedFiles.Sources(files, config, config.Features?.StaticPages);
         var scripts = ChangedFiles.BrowserScripts(files, config);
-        Console.WriteLine($"Quick check of what changed since {(since.Length == 0 ? "HEAD" : since)}: {changed.Count} C#/Razor file(s), {scripts.Count} browser script(s).");
+        Console.WriteLine($"Quick check of what changed since {(since.Length == 0 ? "HEAD" : since)}: {changed.Count} source file(s), {scripts.Count} browser script(s).");
         if (changed.Count == 0 && scripts.Count == 0)
         {
             Console.WriteLine("Nothing to check. (The full check - `quality` and the test suite - is for the push.)");
@@ -104,7 +104,7 @@ internal static class QuickCommand
         Console.WriteLine();
         Console.WriteLine("== Tests that mention the changed code");
         var projects = TestRunner.Projects(root, config, includeBrowser: options.Flag("--browser"));   // --browser: the site's own browser test classes the selected functions name run too
-        var plan = WithoutGeneratedJourneys(root, config, TestSelection.Plan(root, changed, projects, config.SourceFolders, FeatureRegistryFile.Load(root, config.Features)));
+        var plan = WithoutGeneratedJourneys(root, config, TestSelection.Plan(root, changed, projects, config.SourceFolders, FeatureRegistryFile.Load(root, config.Features), StaticPages.Load(root, config)));
         foreach (var function in plan.Functions)
         {
             Console.WriteLine($"  function: {function.Name} ({(function.Tests.Length == 0 ? "no test is named for it" : string.Join(", ", function.Tests))}); to see it work: {(function.Steps.Length == 0 ? "no clicks listed" : string.Join(" > ", function.Steps))}{(function.Walked ? string.Empty : "  [not walked in a browser]")}");

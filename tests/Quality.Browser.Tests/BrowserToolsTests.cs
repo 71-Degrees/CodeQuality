@@ -200,4 +200,20 @@ public sealed class BrowserToolsTests
             Assert.True(await page.ShowsBlazorErrorAsync());
         }
     }
+
+    [BrowserFact]
+    public async Task AStaticPageIsLiveOnlyOnceItsScriptHasFilledThePageTemplate()
+    {
+        var (playwright, browser, page) = await OpenAsync();
+        using (playwright)
+        await using (browser)
+        {
+            await page.SetContentAsync("<main><template data-slot='page'></template></main>");
+            await Assert.ThrowsAsync<TimeoutException>(() => page.WaitUntilLiveAsync(1_000));
+
+            await page.EvaluateAsync("() => { setTimeout(() => { document.querySelector('template').outerHTML = '<h1>Drawn</h1>'; }, 300); }");
+            await page.WaitUntilLiveAsync(10_000);
+            Assert.Equal("Drawn", await page.InnerTextAsync("main"));
+        }
+    }
 }

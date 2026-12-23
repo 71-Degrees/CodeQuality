@@ -61,7 +61,7 @@ const P=D.pages;
 const status=p=>p.tests.length===0?'none':p.tests.some(t=>t.layer==='browser')?'browser':'weak';
 const access=p=>p.signedIn?'signed':p.parameters?'param':'public';
 const n=(f)=>P.filter(f).length;
-$('meta').textContent=`Generated ${D.generated}. Worked out from the code: pages from @page directives, clicks from the links in the markup, tests from the test sources.`;
+$('meta').textContent=`Generated ${D.generated}. Worked out from the code: pages from @page directives and the code that maps static pages, clicks from the links in the markup, tests from the test sources.`;
 const card=(v,cls,l,s)=>`<div class="big"><div class="n ${cls}">${v}</div><div class="l">${l}</div><div class="s">${s}</div></div>`;
 $('hero').innerHTML=
   card(P.length,'','Pages','routable pages in the site')+
