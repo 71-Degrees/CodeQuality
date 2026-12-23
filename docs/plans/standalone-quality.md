@@ -53,12 +53,13 @@ that has no browser scripts yet is still covered the day it gets some. Haiku doe
 3. **Kept current on the fly:** a Windows task, `CodeQuality refresh`, runs `quality install` daily at 01:45, before the nightly
    jobs. The Doctor reports a missing or out-of-date copy.
 4. **CodeQuality owns the script checks.**
-   - `quality scripts` runs `tsc -p <the repo's tsconfig>` and `eslint --config <node>\eslint.config.mjs <the repo's wwwroot/js>`,
-     both from `node\`.
+   - `quality scripts` runs `tsc -p <each tsconfig>` and `eslint --config <node>\eslint.config.mjs <each project folder under src>`,
+     both from `node\`; uncovered scripts get a default `tsc` check and workers a worker library.
    - One shared `eslint.config.mjs` holds the union of today's rules. A repo's page globals come from `quality.json`
-     (`"scripts": { "globals": { ... } }`).
-   - The script folder (`src/*/wwwroot/js`, without `lib/`) and the tsconfig beside it are found automatically. A repo that gains
-     browser scripts is checked with no setup, and a repo without them reports "no browser scripts".
+     (`"scriptGlobals": { ... }`).
+   - Every browser script under `src/<project>` (any depth, `lib`/`node_modules`/`bin`/`obj`, `*.min.js` and `.d.ts` left out) and
+     every tsconfig at any depth are found automatically. A repo that gains browser scripts is checked with no setup, and a repo
+     without them reports "no browser scripts under src". `scriptIgnore` in `quality.json` leaves out a file or folder.
    - The crawler reads `axe-core` from `node\`.
 5. **Every caller runs the published copy**: `dotnet C:\71Degrees\published\quality\bin\Quality.dll <command>`, through one
    resolver in each of the two deploy engines.

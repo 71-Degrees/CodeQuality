@@ -29,7 +29,7 @@ internal static class QuickCommand
         var commit = options.Text("--commit", string.Empty);
         var files = commit.Length > 0 ? await ChangedFiles.OfCommitAsync(root, commit) : await ChangedFiles.FindAsync(root, since.Length == 0 ? null : since);
         var changed = ChangedFiles.Sources(files, config);
-        var scripts = ChangedFiles.BrowserScripts(files);
+        var scripts = ChangedFiles.BrowserScripts(files, config);
         Console.WriteLine($"Quick check of what changed since {(since.Length == 0 ? "HEAD" : since)}: {changed.Count} C#/Razor file(s), {scripts.Count} browser script(s).");
         if (changed.Count == 0 && scripts.Count == 0)
         {

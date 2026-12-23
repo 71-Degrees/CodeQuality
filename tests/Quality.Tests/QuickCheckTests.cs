@@ -130,6 +130,22 @@ public sealed class QuickCheckTests : IDisposable
     }
 
     [Fact]
+    public void BrowserScripts_AreTheSameOwnScriptsTheScriptCheckFinds()
+    {
+        var config = new ToolConfig { ScriptIgnore = ["src/Web/vendor/"] };
+        string[] files =
+        [
+            "src/Web/client/page.ts", "src/Web/Components/Layout/X.razor.js", "src/Web/wwwroot/js/app.mjs",
+            "src/Web/wwwroot/lib/leaflet.js", "src/Web/tests/page.test.ts", "src/Web/types.d.ts", "src/Web/app.min.js",
+            "src/Web/vendor/map.js", "tests/Web.Tests/x.js", "src/Web/Program.cs", "src/Web/obj/x.js",
+        ];
+
+        Assert.Equal(
+            ["src/Web/client/page.ts", "src/Web/Components/Layout/X.razor.js", "src/Web/wwwroot/js/app.mjs", "src/Web/tests/page.test.ts"],
+            ChangedFiles.BrowserScripts(files, config));
+    }
+
+    [Fact]
     public void TheFilter_RunsExactlyTheseClasses()
     {
         Assert.Equal("FullyQualifiedName~.FooTests.|FullyQualifiedName~+FooTests.|FullyQualifiedName~.BarTests.|FullyQualifiedName~+BarTests.", TestSelection.Filter(["FooTests", "BarTests"]));

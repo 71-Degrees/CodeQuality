@@ -96,4 +96,14 @@ public sealed class ToolConfigTests : IDisposable
         Assert.Equal(["/Migrations/", "/DevSeed.cs", "/tools/LoadTest/"], config.SkippedPaths(includeParked: false));
         Assert.Equal(["/Migrations/"], config.SkippedPaths(includeParked: true));
     }
+
+    [Fact]
+    public void ScriptIgnoreIsReadFromTheFileAndIsEmptyByDefault()
+    {
+        Assert.Empty(ToolConfig.Load(_root).ScriptIgnore);
+
+        WriteConfig("""{ "scriptIgnore": ["src/App.Web/wwwroot/js/chart.js", "src/App.Web/vendor"] }""");
+
+        Assert.Equal(["src/App.Web/wwwroot/js/chart.js", "src/App.Web/vendor"], ToolConfig.Load(_root).ScriptIgnore);
+    }
 }

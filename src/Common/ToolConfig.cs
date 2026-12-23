@@ -103,6 +103,12 @@ public sealed class ToolConfig
     /// <c>readonly</c>: the one thing the shared lint rule set cannot know.</summary>
     public Dictionary<string, string> ScriptGlobals { get; init; } = new();
 
+    /// <summary>
+    /// Browser scripts the script checks leave out, for third-party code that sits outside a <c>lib</c> folder (for example a vendored chart beside the app's own
+    /// scripts): repo-relative paths with forward slashes, each a file or a folder (everything under it). No wildcards. Empty: every script of our own is checked.
+    /// </summary>
+    public string[] ScriptIgnore { get; init; } = Array.Empty<string>();
+
     public CrawlSettings Crawl { get; init; } = new();
 
     /// <summary>The dashboard's release panel: where builds go, what is running there and a button into the deploy console. Absent: no panel.</summary>

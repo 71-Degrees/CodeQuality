@@ -75,15 +75,15 @@ internal static class Analyzers
 /// <summary>Runs the type check and the eslint rules for the browser scripts (the same two the pre-push check runs).</summary>
 internal static class Scripts
 {
-    /// <summary>The browser-script checks with the machine-wide tools (<see cref="ScriptTools"/>) over every script folder the repo has. When the tools
-    /// are not installed yet, a repo that still lists its own npm scripts (<c>scriptChecks</c>) runs those instead, the way every check ran until
-    /// 2026-11-24, so nothing goes unchecked while a machine is being set up.</summary>
+    /// <summary>The browser-script checks with the machine-wide tools (<see cref="ScriptTools"/>) over every project under src that has scripts of its
+    /// own (<see cref="ScriptSteps"/> says what runs for each). When the tools are not installed yet, a repo that still lists its own npm scripts
+    /// (<c>scriptChecks</c>) runs those instead, the way every check ran until 2026-11-24, so nothing goes unchecked while a machine is being set up.</summary>
     public static async Task<(bool Ok, string Summary)> RunAsync(string root, ToolConfig config)
     {
-        var folders = ScriptTools.FindFolders(root);
-        if (folders.Count == 0)
+        var projects = ScriptTools.FindProjects(root, config.ScriptIgnore);
+        if (projects.Count == 0)
         {
-            return (true, "no browser scripts (src/<project>/wwwroot/js)");
+            return (true, "no browser scripts under src");
         }
 
         NodePath.Ensure();
@@ -96,11 +96,14 @@ internal static class Scripts
 
         var results = new List<string>();
         var ok = true;
-        foreach (var folder in folders)
+        using var responses = new ResponseFiles();
+        foreach (var project in projects)
         {
-            var name = Path.GetFileName(folder.Project);
-            ok &= await StepAsync(results, $"typecheck {name}", ScriptTools.TscCommand(node, folder), root);
-            ok &= await StepAsync(results, $"lint {name}", ScriptTools.EslintCommand(node, root, folder, config.ScriptGlobals), root);
+            var covered = await ScriptSteps.CoveredAsync(root, node, project);
+            foreach (var step in ScriptSteps.Plan(root, node, project, covered, config, responses))
+            {
+                ok &= await StepAsync(results, step.Label, step.Command, root);
+            }
         }
 
         return (ok, string.Join('\n', results));
