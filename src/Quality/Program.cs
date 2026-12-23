@@ -117,6 +117,7 @@ internal static class Program
     private static async Task<int> WriteReportsAsync(RunContext context, int worst)
     {
         var (root, options, say, collected, config) = context;
+        using var turn = await ReportLock.TakeAsync(Path.Combine(Repo.OutputRoot(root), "reports"), TimeSpan.FromMinutes(2));
         TakeLatestResults(root, config, collected);
         collected.Save(root);
         var history = await RecordHistoryAsync(root, collected);
