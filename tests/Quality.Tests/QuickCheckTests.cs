@@ -76,6 +76,14 @@ public sealed class QuickCheckTests : IDisposable
     }
 
     [Fact]
+    public void DeclaredNames_AreNeverKeywords()
+    {
+        const string source = "public static class Routes { static void Map<T, U>() where T : class\n where U : notnull { } }\npublic readonly record struct PointPair(int A);\npublic record class Holder(int B);";
+
+        Assert.Equal(["Holder", "PointPair", "Routes"], TestSelection.DeclaredNames("src/Core/Routes.cs", source).Order());
+    }
+
+    [Fact]
     public void ATestFile_IsOnlyOneWhenItHoldsATest()
     {
         Assert.Equal(["FooTests"], TestSelection.TestClasses("public class FooTests { [Fact] public void A() { } }"));

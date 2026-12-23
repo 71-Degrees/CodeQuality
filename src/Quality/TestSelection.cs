@@ -32,7 +32,8 @@ internal static partial class TestSelection
     /// <summary>The shortest fixed start of a static page's route that a test may be matched on ("/shops" yes, "/{x}" no).</summary>
     private const int MinFixedRoute = 3;
 
-    [GeneratedRegex(@"\b(?:class|record|struct|interface|enum)\s+(?<name>[A-Za-z_]\w*)")]
+    // The word after the keyword is not always a name: "where T : class where U : ..." and "record struct Point".
+    [GeneratedRegex(@"\b(?:class|record|struct|interface|enum)\s+(?!(?:where|class|struct)\b)(?<name>[A-Za-z_]\w*)")]
     private static partial Regex Declaration();
 
     // Comments and literals, found left to right so a quote inside a comment or a slash pair inside a string is not mistaken for the start of the other. Words in them ("a class that ...") are not declarations.
